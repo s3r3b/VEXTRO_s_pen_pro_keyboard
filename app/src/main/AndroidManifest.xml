@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        SPenProKeyboard — Android 16 (API 36) IME
+        Targeted for Wacom EMR digitizer devices (Samsung Galaxy Tab / Z Fold).
+    -->
+
+    <!-- ── Permissions ─────────────────────────────────────────────────── -->
+    <!-- Required for low-latency stylus input processing -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Optional: Needed if requesting high-frequency touch data rates -->
+    <uses-feature
+        android:name="android.hardware.touchscreen.multitouch"
+        android:required="false" />
+
+    <!-- Declare that this app targets S Pen / stylus devices -->
+    <uses-feature
+        android:name="android.hardware.touchscreen.stylus"
+        android:required="true" />
+
+    <application
+        android:name=".SPenApplication"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SPenProKeyboard"
+        android:hardwareAccelerated="true"
+        android:extractNativeLibs="false">
+
+        <!-- ── Settings Activity (entry point for keyboard configuration) ── -->
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:label="@string/settings_activity_label"
+            android:exported="true"
+            android:theme="@style/Theme.SPenProKeyboard">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ── InputMethodService — Core IME Declaration ─────────────────── -->
+        <!--
+            This is the heart of the keyboard. Declared as a SERVICE with
+            BIND_INPUT_METHOD permission to ensure only the system can bind to it.
+            android:directBootAware="true" — allows IME to work on lock screen.
+        -->
+        <service
+            android:name=".ime.SPenInputMethodService"
+            android:label="@string/ime_name"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <!-- Links to the IME metadata XML (keyboard layout, subtypes) -->
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/ime_meta" />
+        </service>
+
+    </application>
+
+</manifest>

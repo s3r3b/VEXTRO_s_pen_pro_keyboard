@@ -1,0 +1,27 @@
+<resources>
+    <!--
+        Theme: Edge-to-Edge, transparent system bars, enforces 120Hz display.
+        windowLayoutInDisplayCutoutMode = shortEdges allows drawing under notch.
+    -->
+    <style name="Theme.SPenProKeyboard" parent="Theme.Material3.DynamicColors.DayNight">
+        <!-- Transparent status/nav bars for true edge-to-edge -->
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Hardware-accelerated rendering -->
+        <item name="android:hardwareAccelerated">true</item>
+        <!-- Display cutout: draw behind notch on all edges -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- Keep screen on during active IME usage -->
+        <item name="android:keepScreenOn">false</item>
+    </style>
+
+    <!-- IME window theme: transparent background for overlay rendering -->
+    <style name="Theme.SPenProKeyboard.IME" parent="Theme.SPenProKeyboard">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

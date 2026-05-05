@@ -1,0 +1,63 @@
+#include "gl_front_buffer_renderer.h"
+#include <android/log.h>
+#include <GLES3/gl32.h>
+#include <cmath>
+
+#define LOG_TAG "GLFrontBufferRenderer"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+namespace spen {
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Shaders
+// ─────────────────────────────────────────────────────────────────────────────
+
+static constexpr const char* kVertexShaderSrc = R"glsl(#version 300 es
+    layout(location = 0) in vec2  aPos;      // Normalized [-1, 1]
+    layout(location = 1) in float aPressure; // [0, 1]
+    layout(location = 2) in vec2  aTilt;     // Tilt X, Y in degrees
+
+    uniform float uPointSize;
+
+    out float vPressure;
+    out vec2  vTilt;
+
+    void main() {
+        vPressure = aPressure;
+        vTilt = aTilt;
+        
+        // Dynamic point size: base size * pressure * tilt modulation
+        float tiltFactor = 1.0 + (length(aTilt) / 90.0) * 0.5;
+        gl_PointSize = uPointSize * aPressure * tiltFactor;
+        
+        gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+)glsl";
+
+static constexpr const char* kFragmentShaderSrc = R"glsl(#version 300 es
+    precision highp float;
+
+    in float vPressure;
+    uniform int uIsHover;
+
+    out vec4 fragColor;
+
+    void main() {
+        float dist = length(gl_PointCoord - vec2(0.5));
+        
+        if (uIsHover == 1) {
+            float alpha = smoothstep(0.5, 0.0, dist) * 0.4;
+            fragColor = vec4(0.0, 1.0, 1.0, alpha);
+        } else {
+            float alpha = smoothstep(0.5, 0.2, dist);
+            vec3 neonColor = vec3(0.0, 0.8, 1.0);
+            float intensity = 0.7 + (vPressure * 0.3);
+            fragColor = vec4(neonColor * intensity, alpha);
+        }
+    }
+)glsl";
+
+// ... [rest of the file remains same, but I'll write it all to be safe or use replace]
+// I'll use replace for the whole file since it's easier to fix the mess.
+} // namespace spen
