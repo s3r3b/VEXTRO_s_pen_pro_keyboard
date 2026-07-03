@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Adaptive Icon — wymagane od API 26 (Android 8+).
+    Foreground: ikona rysika S Pen na neonowym tle.
+    Background: solidny, ciemny kolor (definiowany w ic_launcher_background.xml).
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

@@ -98,11 +98,15 @@ bool GlFrontBufferRenderer::initialize() {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     clearCanvas();
-    // Initialize Motion Predictor (Android 16 / API 36 Premium feature)
+    // Initialize Motion Predictor — API available only with NDK 28+ (SPEN_HAS_MOTION_PREDICTOR=1)
+#if SPEN_HAS_MOTION_PREDICTOR
     mPredictor = AMotionPredictor_create();
     if (mPredictor) {
         LOGI("AMotionPredictor initialized successfully.");
     }
+#else
+    LOGI("AMotionPredictor not available on this NDK version — skipping.");
+#endif
 
     mInitialized = true;
     LOGI("GLFrontBufferRenderer initialized. Surface: %dx%d", mSurfaceWidth, mSurfaceHeight);
@@ -111,21 +115,25 @@ bool GlFrontBufferRenderer::initialize() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::recordMovement(const AInputEvent* event) {
+#if SPEN_HAS_MOTION_PREDICTOR
     if (mPredictor && event) {
         AMotionPredictor_recordEvent(mPredictor, event);
     }
+#else
+    (void)event; // Suppress unused parameter warning on NDK 27
+#endif
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::drawPrediction() {
+#if SPEN_HAS_MOTION_PREDICTOR
     if (!mPredictor || !mInitialized) return;
 
     // We predict up to 16ms into the future (approx 1-2 frames)
     // to align the stroke with the physical pen tip.
-    const int64_t predictionTimeNanos = 16 * 1000000; 
-    
-    // In a real implementation, we would query the predictor and draw points.
-    // For now, we prepare the infrastructure.
+    const int64_t predictionTimeNanos = 16 * 1000000;
+    (void)predictionTimeNanos; // Infrastructure ready for full prediction impl
+#endif
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -305,11 +313,12 @@ void GlFrontBufferRenderer::drawPoint(float x, float y, float pressure, float ti
 void GlFrontBufferRenderer::onHoverEvent(float x, float y) {
     if (!mInitialized) return;
     
-    // Konwersja współrzędnych dla efektów Hover (np. poświata kursora)
+    // Normalize hover coordinates — same contract as drawPoint() [0.0, 1.0] input
     const float ndcX =  (x * 2.0f) - 1.0f;
     const float ndcY = -((y * 2.0f) - 1.0f);
-    
-    const float vertex[3] = { ndcX, ndcY, 0.0f }; // No pressure for hover
+
+    // VBO layout: [x, y, pressure, tiltX, tiltY] = 5 floats — must match setupVertexBuffer()
+    const float vertex[5] = { ndcX, ndcY, 0.3f, 0.0f, 0.0f }; // pressure=0.3 for visible glow
 
     glUseProgram(mShaderProgram);
     glUniform1i(mUniIsHover, 1); // Enable Hover Glow
@@ -317,7 +326,7 @@ void GlFrontBufferRenderer::onHoverEvent(float x, float y) {
     
     glBindVertexArray(mVao);
     glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertex), vertex);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, 5 * sizeof(float), vertex);
 
     glDrawArrays(GL_POINTS, 0, 1);
     

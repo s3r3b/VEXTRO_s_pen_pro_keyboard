@@ -1,15 +1,23 @@
 package com.spenprokeyboard.ime
 
 import android.graphics.PixelFormat
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -18,6 +26,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.spenprokeyboard.settings.SettingsStore
 import com.spenprokeyboard.renderer.GlFrontBufferRendererNative
 import com.spenprokeyboard.ui.SPenToolbar
 import com.spenprokeyboard.ui.ToolbarCallbacks
@@ -59,10 +68,19 @@ class SPenInputMethodService :
     // ── Renderer state ────────────────────────────────────────────────────────
 
     private var renderer: GlFrontBufferRendererNative? = null
+    private var surfaceView: SurfaceView? = null  // Kept for coordinate normalization
     private var surfaceReady = false
-    private var isLocked = false
-    private var isAiActive = true // STEP 2 Roadmap 06
+    private var isLocked by mutableStateOf(false)
+    private var isAiActive by mutableStateOf(true) // STEP 2 Roadmap 06
     private var currentCursorType = android.view.PointerIcon.TYPE_CROSSHAIR // STEP 3 Roadmap 04
+    private var strictStylusOnly = SettingsStore.DEFAULT_STRICT_STYLUS_ONLY
+    private var hoverEnabled = SettingsStore.DEFAULT_HOVER_ENABLED
+    private var useCustomHoverCursor = false
+    private var hoverDotSizeDp = SettingsStore.DEFAULT_HOVER_DOT_SIZE_DP
+    private var floatingDefaultWidth = SettingsStore.DEFAULT_FLOATING_WIDTH_PX
+    private var floatingDefaultHeight = SettingsStore.DEFAULT_FLOATING_HEIGHT_PX
+    private var defaultLanguageTag by mutableStateOf(SettingsStore.DEFAULT_LANGUAGE)
+    private var customHoverPointerIcon: PointerIcon? = null
     private val handwritingProcessor = com.spenprokeyboard.ml.HandwritingProcessor() // STEP 3 Roadmap 05
 
     // ── Lifecycle overrides ───────────────────────────────────────────────────
@@ -72,6 +90,7 @@ class SPenInputMethodService :
         // Initialize SavedState before any view creation
         savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(null)
+        loadRuntimeSettings()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         Log.i(TAG, "IME Service created.")
     }
@@ -83,6 +102,7 @@ class SPenInputMethodService :
 
     override fun onWindowShown() {
         super.onWindowShown()
+        loadRuntimeSettings()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
 
@@ -109,6 +129,74 @@ class SPenInputMethodService :
         setupFloatingWindow()
     }
 
+    private fun loadRuntimeSettings() {
+        val prefs = SettingsStore.prefs(this)
+        strictStylusOnly = prefs.getBoolean(
+            SettingsStore.KEY_STRICT_STYLUS_ONLY,
+            SettingsStore.DEFAULT_STRICT_STYLUS_ONLY
+        )
+        hoverEnabled = prefs.getBoolean(
+            SettingsStore.KEY_HOVER_ENABLED,
+            SettingsStore.DEFAULT_HOVER_ENABLED
+        )
+        useCustomHoverCursor = prefs.getString(
+            SettingsStore.KEY_HOVER_CURSOR_MODE,
+            SettingsStore.DEFAULT_HOVER_CURSOR_MODE
+        ) == SettingsStore.HOVER_CURSOR_CUSTOM_DOT
+        hoverDotSizeDp = prefs.getInt(
+            SettingsStore.KEY_HOVER_DOT_SIZE_DP,
+            SettingsStore.DEFAULT_HOVER_DOT_SIZE_DP
+        )
+        isAiActive = prefs.getBoolean(
+            SettingsStore.KEY_AI_ENABLED,
+            SettingsStore.DEFAULT_AI_ENABLED
+        )
+        defaultLanguageTag = prefs.getString(
+            SettingsStore.KEY_LANGUAGE,
+            SettingsStore.DEFAULT_LANGUAGE
+        ) ?: SettingsStore.DEFAULT_LANGUAGE
+        floatingDefaultWidth = prefs.getInt(
+            SettingsStore.KEY_FLOATING_WIDTH_PX,
+            SettingsStore.DEFAULT_FLOATING_WIDTH_PX
+        )
+        floatingDefaultHeight = prefs.getInt(
+            SettingsStore.KEY_FLOATING_HEIGHT_PX,
+            SettingsStore.DEFAULT_FLOATING_HEIGHT_PX
+        )
+        isLocked = prefs.getBoolean(
+            SettingsStore.KEY_LOCK_ON_START,
+            SettingsStore.DEFAULT_LOCK_ON_START
+        )
+
+        handwritingProcessor.setLanguage(defaultLanguageTag)
+        customHoverPointerIcon = if (useCustomHoverCursor && hoverEnabled) {
+            buildCustomDotPointerIcon(hoverDotSizeDp)
+        } else {
+            null
+        }
+    }
+
+    private fun buildCustomDotPointerIcon(sizeDp: Int): PointerIcon {
+        val density = resources.displayMetrics.density
+        val sizePx = (sizeDp * density).toInt().coerceAtLeast(8)
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val center = sizePx / 2f
+
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x6600FFFF
+            style = Paint.Style.FILL
+        }
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF00D7FF.toInt()
+            style = Paint.Style.FILL
+        }
+
+        canvas.drawCircle(center, center, sizePx * 0.48f, glowPaint)
+        canvas.drawCircle(center, center, sizePx * 0.20f, corePaint)
+        return PointerIcon.create(bitmap, center, center)
+    }
+
     private fun setupFloatingWindow() {
         window?.window?.let { win ->
             val params = win.attributes
@@ -124,8 +212,8 @@ class SPenInputMethodService :
             params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             
             // STEP 4: Ustawienie bazowego rozmiaru dla okna pływającego
-            if (params.width <= 0) params.width = 1000 // np. 1000px szerokości domyślnie
-            if (params.height <= 0) params.height = 800 // np. 800px wysokości domyślnie
+            if (params.width <= 0) params.width = floatingDefaultWidth
+            if (params.height <= 0) params.height = floatingDefaultHeight
             
             win.attributes = params
             
@@ -147,18 +235,20 @@ class SPenInputMethodService :
             
             // STEP 4: Hover integration (visual feedback before touch)
             setOnHoverListener { view, event ->
+                if (!hoverEnabled) return@setOnHoverListener false
+
                 if (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
                     when (event.actionMasked) {
                         MotionEvent.ACTION_HOVER_ENTER,
                         MotionEvent.ACTION_HOVER_MOVE -> {
-                            // Notify native renderer for Hover effects (STEP 1 Roadmap 04)
-                            renderer?.hover(event.x, event.y)
-                            
-                            // System-level low-latency hardware cursor for S Pen
-                            view.pointerIcon = android.view.PointerIcon.getSystemIcon(
-                                this@SPenInputMethodService, 
-                                currentCursorType
-                            )
+                            // Notify native renderer for Hover effects — coordinates normalized
+                            renderer?.hover(normX(event.x), normY(event.y))
+
+                            // Cursor strategy:
+                            // - Optional custom dot cursor from settings
+                            // - Otherwise, system cursor icon selected from toolbar
+                            view.pointerIcon = customHoverPointerIcon
+                                ?: PointerIcon.getSystemIcon(this@SPenInputMethodService, currentCursorType)
                             true
                         }
                         MotionEvent.ACTION_HOVER_EXIT -> {
@@ -178,9 +268,15 @@ class SPenInputMethodService :
             // Wire up the required owners so Compose internals work correctly
             setViewTreeLifecycleOwner(this@SPenInputMethodService)
             setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 
             setContent {
-                SPenToolbar(callbacks = toolbarCallbacks)
+                SPenToolbar(
+                    callbacks = toolbarCallbacks,
+                    isLocked = isLocked,
+                    isAiActive = isAiActive,
+                    currentLanguage = defaultLanguageTag,
+                )
             }
         }
 
@@ -203,8 +299,30 @@ class SPenInputMethodService :
             )
         }
 
+        // Save reference for coordinate normalization
+        this.surfaceView = surfaceView
+
         Log.i(TAG, "IME view created: FrameLayout[SurfaceView + ComposeView]")
         return rootLayout
+    }
+
+    // ── Coordinate normalization helper ──────────────────────────────────────
+
+    /**
+     * Normalizes raw pixel X coordinate to [0.0, 1.0] relative to the SurfaceView.
+     * The C++ renderer expects normalized input and performs its own NDC conversion.
+     */
+    private fun normX(px: Float): Float {
+        val w = surfaceView?.width?.takeIf { it > 0 } ?: return 0.5f
+        return (px / w).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Normalizes raw pixel Y coordinate to [0.0, 1.0] relative to the SurfaceView.
+     */
+    private fun normY(py: Float): Float {
+        val h = surfaceView?.height?.takeIf { it > 0 } ?: return 0.5f
+        return (py / h).coerceIn(0f, 1f)
     }
 
     // ── Toolbar Callbacks (InputConnection bridge — wired in STEP 3) ─────────
@@ -263,7 +381,8 @@ class SPenInputMethodService :
             params.gravity = Gravity.TOP or Gravity.START
             win.attributes = params
             // Wymuś aktualizację widoku w WindowManagerze
-            window?.windowManager?.updateViewLayout(win.decorView, params)
+            getSystemService(android.view.WindowManager::class.java)
+                ?.updateViewLayout(win.decorView, params)
         }
 
         override fun onLockToggle(isLocked: Boolean) {
@@ -285,7 +404,8 @@ class SPenInputMethodService :
             params.height = (params.height + deltaY.toInt()).coerceAtLeast(minHeight)
             
             win.attributes = params
-            window?.windowManager?.updateViewLayout(win.decorView, params)
+            getSystemService(android.view.WindowManager::class.java)
+                ?.updateViewLayout(win.decorView, params)
         }
 
         override fun onCursorChange(cursorType: Int) {
@@ -315,7 +435,8 @@ class SPenInputMethodService :
                 params.width = (startWidth * (1f - fraction * 0.5f)).toInt()
                 
                 try {
-                    window?.windowManager?.updateViewLayout(win.decorView, params)
+                    getSystemService(android.view.WindowManager::class.java)
+                        ?.updateViewLayout(win.decorView, params)
                 } catch (e: Exception) {
                     animator.cancel()
                 }
@@ -327,7 +448,8 @@ class SPenInputMethodService :
                     params.y = 0
                     params.width = android.view.WindowManager.LayoutParams.MATCH_PARENT
                     try {
-                        window?.windowManager?.updateViewLayout(win.decorView, params)
+                        getSystemService(android.view.WindowManager::class.java)
+                            ?.updateViewLayout(win.decorView, params)
                     } catch (e: Exception) {}
                 }
             })
@@ -340,12 +462,27 @@ class SPenInputMethodService :
             if (!isActive) {
                 handwritingProcessor.clear()
             }
+            SettingsStore.prefs(this@SPenInputMethodService)
+                .edit()
+                .putBoolean(SettingsStore.KEY_AI_ENABLED, isActive)
+                .apply()
             Log.d(TAG, "Toolbar: AI engine active: $isActive")
         }
 
         override fun onLanguageToggle(languageTag: String) {
+            defaultLanguageTag = languageTag
             handwritingProcessor.setLanguage(languageTag)
+            SettingsStore.prefs(this@SPenInputMethodService)
+                .edit()
+                .putString(SettingsStore.KEY_LANGUAGE, languageTag)
+                .apply()
             Log.d(TAG, "Toolbar: Switched language to: $languageTag")
+        }
+
+        override fun onClearCanvas() {
+            renderer?.clear()
+            handwritingProcessor.clear()
+            Log.d(TAG, "Toolbar: Canvas cleared manually by user")
         }
     }
 
@@ -392,7 +529,7 @@ class SPenInputMethodService :
 
         // ── PALM REJECTION: Accept ONLY S Pen stylus events ─────────────────
         val toolType = event.getToolType(0)
-        if (toolType != MotionEvent.TOOL_TYPE_STYLUS) {
+        if (strictStylusOnly && toolType != MotionEvent.TOOL_TYPE_STYLUS) {
             return false // Finger/palm — pass through to system
         }
 
@@ -403,10 +540,12 @@ class SPenInputMethodService :
                 r.recordEvent(event) // For Motion Prediction (STEP 1 Roadmap 08)
                 handwritingProcessor.startStroke(event.x, event.y, event.eventTime)
                 r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
-                
+
+                val nx = normX(event.x)
+                val ny = normY(event.y)
                 val tiltX = event.getAxisValue(MotionEvent.AXIS_TILT, 0)
-                val tiltY = 0f // Y tilt usually requires complex orientation math, keeping X for now
-                r.drawPoint(event.x, event.y, event.pressure, tiltX, tiltY)
+                val tiltY = 0f
+                r.drawPoint(nx, ny, event.pressure, tiltX, tiltY)
                 r.flush()
                 true
             }
@@ -420,14 +559,14 @@ class SPenInputMethodService :
                     val hp = event.getHistoricalPressure(0, h)
                     val ht = event.getHistoricalEventTime(h)
                     val hTiltX = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h)
-                    
-                    r.drawPoint(hx, hy, hp, hTiltX, 0f)
+
+                    r.drawPoint(normX(hx), normY(hy), hp, hTiltX, 0f)
                     handwritingProcessor.addPoint(hx, hy, ht)
                     r.processGesture(hx, hy, hp, ht, event.actionMasked)
                 }
                 // Current sample
                 val tiltX = event.getAxisValue(MotionEvent.AXIS_TILT, 0)
-                r.drawPoint(event.x, event.y, event.pressure, tiltX, 0f)
+                r.drawPoint(normX(event.x), normY(event.y), event.pressure, tiltX, 0f)
                 handwritingProcessor.addPoint(event.x, event.y, event.eventTime)
                 r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
                 r.flush()
@@ -443,7 +582,7 @@ class SPenInputMethodService :
                 val detectedGesture = r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
                 if (detectedGesture == com.spenprokeyboard.renderer.GlFrontBufferRendererNative.GESTURE_FLICK_LEFT) {
                     Log.i(TAG, "Gesture Detected: FLICK_LEFT -> Triggering Backspace")
-                    onBackspacePress()
+                    toolbarCallbacks.onBackspacePress()
                     r.clear() // Clear scratch trace
                 } else if (isAiActive) {
                     // Trigger recognition only if AI is active (STEP 2/3 Roadmap 06)

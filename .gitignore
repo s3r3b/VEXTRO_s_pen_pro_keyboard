@@ -1,0 +1,35 @@
+# --- Android / IntelliJ / Gradle ---
+.gradle/
+build/
+app/build/
+capture/
+*.iml
+.idea/
+local.properties
+.DS_Store
+
+# --- Native / C++ (NDK) ---
+.externalNativeBuild/
+.cxx/
+*.so
+*.o
+*.a
+app/src/main/cpp/cmake_install.cmake
+app/src/main/cpp/CMakeCache.txt
+app/src/main/cpp/CMakeFiles/
+
+# --- Artifacts ---
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# --- Antigravity / VS Code ---
+.vscode/
+.history/
+*.log
+.antigravity/
+
+# --- Blueprints (Opcjonalnie) ---
+# Jeśli chcesz trzymać roadmapy na GitHubie, zakomentuj poniższą linię.
+.blueprints/

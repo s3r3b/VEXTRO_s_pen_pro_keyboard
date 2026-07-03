@@ -29,7 +29,7 @@ android {
                 )
                 arguments += listOf(
                     "-DANDROID_STL=c++_shared",
-                    "-DANDROID_PLATFORM=android-36"
+                    "-DANDROID_PLATFORM=latest"  // NDK 27 max=35; "latest" uses highest available
                 )
             }
         }
@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation(libs.material.android)         // Theme.Material3.DynamicColors.DayNight
     implementation(libs.androidx.activity.compose)
 
     // Lifecycle & SavedState — required for ComposeView hosted in InputMethodService (non-Activity)

@@ -105,7 +105,12 @@ class GlFrontBufferRendererNative(surface: Surface) {
 
     companion object {
         private const val TAG = "GlFrontBufferRendererNative"
-        
+
+        // Load the native shared library — MUST be called before any JNI call
+        init {
+            System.loadLibrary("spenprokeyboard")
+        }
+
         // Gesture constants matching C++ GestureType
         const val GESTURE_NONE = 0
         const val GESTURE_FLICK_LEFT = 1

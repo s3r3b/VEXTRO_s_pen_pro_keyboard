@@ -2,7 +2,16 @@
 
 #include "gl_front_buffer_renderer.h"
 #include "../input/gesture_processor.h"
-#include <android/motion_predictor.h>
+// AMotionPredictor API — available only in NDK 28+ (API 35+)
+// Guard with __has_include for backward compatibility with NDK 27
+#if __has_include(<android/motion_predictor.h>)
+  #include <android/motion_predictor.h>
+  #define SPEN_HAS_MOTION_PREDICTOR 1
+#else
+  // NDK < 28: stub type so the class compiles without the predictor
+  struct AMotionPredictor;
+  #define SPEN_HAS_MOTION_PREDICTOR 0
+#endif
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>

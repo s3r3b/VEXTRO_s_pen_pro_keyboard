@@ -33,6 +33,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerType
 import com.spenprokeyboard.ui.theme.SPenProKeyboardTheme
 import androidx.compose.animation.core.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
 
 
@@ -70,6 +72,9 @@ interface ToolbarCallbacks {
 
     /** Called when the language is toggled. */
     fun onLanguageToggle(languageTag: String)
+
+    /** Called to clear the drawing canvas without recognition. */
+    fun onClearCanvas()
 }
 
 /**
@@ -83,11 +88,10 @@ interface ToolbarCallbacks {
 fun SPenToolbar(
     callbacks: ToolbarCallbacks,
     modifier: Modifier = Modifier,
+    isLocked: Boolean,
+    isAiActive: Boolean,
+    currentLanguage: String,
 ) {
-    var isLocked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var isAiActive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
-    var currentLanguage by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("pl-PL") }
-
     SPenProKeyboardTheme(darkTheme = true) {
         Box(
             modifier = modifier
@@ -107,18 +111,16 @@ fun SPenToolbar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LanguageButton(currentLanguage = currentLanguage) {
-                    currentLanguage = if (currentLanguage == "pl-PL") "en-US" else "pl-PL"
-                    callbacks.onLanguageToggle(currentLanguage)
+                    val nextLanguage = if (currentLanguage == "pl-PL") "en-US" else "pl-PL"
+                    callbacks.onLanguageToggle(nextLanguage)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 AiPowerButton(isActive = isAiActive) {
-                    isAiActive = !isAiActive
-                    callbacks.onAiToggle(isAiActive)
+                    callbacks.onAiToggle(!isAiActive)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 LockButton(isLocked = isLocked) {
-                    isLocked = !isLocked
-                    callbacks.onLockToggle(isLocked)
+                    callbacks.onLockToggle(!isLocked)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 DockButton { callbacks.onDock() }
@@ -132,6 +134,8 @@ fun SPenToolbar(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                ClearButton(callbacks)
+                Spacer(modifier = Modifier.width(8.dp))
                 BackspaceButton(callbacks)
                 Spacer(modifier = Modifier.width(12.dp))
                 EnterButton(callbacks)
@@ -210,6 +214,32 @@ fun EnterButton(callbacks: ToolbarCallbacks) {
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ClearButton(callbacks: ToolbarCallbacks) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = { callbacks.onClearCanvas() }
+            )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Text(
+                text = "🗑️",
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                fontSize = 20.sp
             )
         }
     }
@@ -382,5 +412,4 @@ fun LanguageButton(currentLanguage: String, onClick: () -> Unit) {
         }
     }
 }
-
 

@@ -23,6 +23,9 @@ add_library(
 
     # Stylus data processor — raw Wacom EMR event pipeline
     input/stylus_processor.cpp
+
+    # Gesture processor — flick, scratch-out and other gesture recognition
+    input/gesture_processor.cpp
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
