@@ -15,6 +15,7 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.spenprokeyboard"
     compileSdk = 36
+    ndkVersion = "35.2.12209324"
 
     defaultConfig {
         applicationId = "com.spenprokeyboard"

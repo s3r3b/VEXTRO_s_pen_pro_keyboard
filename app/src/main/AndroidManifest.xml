@@ -27,7 +27,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SPenProKeyboard"
         android:hardwareAccelerated="true"
-        android:extractNativeLibs="false">
 
         <!-- ── Settings Activity (entry point for keyboard configuration) ── -->
         <activity
