@@ -26,7 +26,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SPenProKeyboard"
-        android:hardwareAccelerated="true"
+        android:hardwareAccelerated="true">
 
         <!-- ── Settings Activity (entry point for keyboard configuration) ── -->
         <activity
@@ -51,7 +51,8 @@
             android:label="@string/ime_name"
             android:permission="android.permission.BIND_INPUT_METHOD"
             android:exported="true"
-            android:directBootAware="true">
+            android:directBootAware="true"
+            android:theme="@style/Theme.SPenProKeyboard.IME">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
             </intent-filter>
