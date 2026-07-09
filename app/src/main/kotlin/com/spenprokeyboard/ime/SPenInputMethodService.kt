@@ -22,6 +22,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -54,6 +58,7 @@ class SPenInputMethodService :
     InputMethodService(),
     SurfaceHolder.Callback,
     LifecycleOwner,
+    ViewModelStoreOwner,
     SavedStateRegistryOwner {
 
     // ── Lifecycle & SavedState (required by ComposeView) ──────────────────────
@@ -64,6 +69,10 @@ class SPenInputMethodService :
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
+    // ── ViewModelStore ────────────────────────────────────────────────────────
+    private val _viewModelStore = ViewModelStore()
+    override val viewModelStore: ViewModelStore get() = _viewModelStore
+
 
     // ── Renderer state ────────────────────────────────────────────────────────
 
@@ -116,7 +125,9 @@ class SPenInputMethodService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
 
+
     override fun onDestroy() {
+        _viewModelStore.clear()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         renderer?.destroy()
         renderer = null
@@ -268,6 +279,7 @@ class SPenInputMethodService :
             // Wire up the required owners so Compose internals work correctly
             setViewTreeLifecycleOwner(this@SPenInputMethodService)
             setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
+            setViewTreeViewModelStoreOwner(this@SPenInputMethodService)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 
             setContent {
