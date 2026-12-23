@@ -45,7 +45,14 @@ class SPenInputMethodService :
         get() = savedStateRegistryController.savedStateRegistry
 
     private var renderer: GlFrontBufferRendererNative? = null
-    private var surfaceView: SurfaceView? = null  
+    private var surfaceView: SurfaceView? = null
+    private var rootLayout: FrameLayout? = null
+    // Plate geometry in px. Kept in our own state: WindowManager params use
+    // MATCH_PARENT (-1) etc., and arithmetic on those made the window jump.
+    private var plateX = 0
+    private var plateY = -1 // -1 = docked at bottom, not yet placed
+    private var plateWidth = -1
+    private var plateHeight = -1
     private var surfaceReady = false
     private var isLocked by mutableStateOf(false)
     private var isAiActive by mutableStateOf(true) 
@@ -184,24 +191,40 @@ class SPenInputMethodService :
     }
 
     private fun setupFloatingWindow() {
+        val dm = resources.displayMetrics
+        if (plateWidth <= 0) plateWidth = dm.widthPixels
+        if (plateHeight <= 0) plateHeight = (300 * dm.density).toInt()
+        if (plateY < 0) plateY = dm.heightPixels - plateHeight
+        plateX = plateX.coerceIn(0, (dm.widthPixels - plateWidth).coerceAtLeast(0))
+        plateY = plateY.coerceIn(0, (dm.heightPixels - plateHeight).coerceAtLeast(0))
+        applyPlateGeometry()
+    }
+
+    /** Windows-style geometry: absolute position + size, applied in one place. */
+    private fun applyPlateGeometry() {
         window?.window?.let { win ->
             try {
-                val params = win.attributes
                 win.setFlags(
                     android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 )
                 win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                // Full-width plate, height of a normal QWERTY keyboard (~300dp).
-                // Pixel defaults from settings made it a narrow black box.
-                val density = resources.displayMetrics.density
-                params.width = android.view.WindowManager.LayoutParams.MATCH_PARENT
-                params.height = (300 * density).toInt()
+                val params = win.attributes
+                params.gravity = Gravity.TOP or Gravity.START
+                params.x = plateX
+                params.y = plateY
+                params.width = plateWidth
+                params.height = plateHeight
                 win.attributes = params
             } catch (e: Exception) {
-                Log.e(TAG, "Error setting up floating window: ${e.message}")
+                Log.e(TAG, "Error applying plate geometry: ${e.message}")
             }
+        }
+        rootLayout?.let { root ->
+            val lp = root.layoutParams ?: FrameLayout.LayoutParams(plateWidth, plateHeight)
+            lp.width = plateWidth
+            lp.height = plateHeight
+            root.layoutParams = lp
         }
     }
 
@@ -257,8 +280,8 @@ class SPenInputMethodService :
                 // Explicit plate height: without it the IME window collapses
                 // to the toolbar height and the canvas gets 0px.
                 layoutParams = FrameLayout.LayoutParams(
-                    resources.displayMetrics.widthPixels,
-                    (300 * resources.displayMetrics.density).toInt(),
+                    if (plateWidth > 0) plateWidth else resources.displayMetrics.widthPixels,
+                    if (plateHeight > 0) plateHeight else (300 * resources.displayMetrics.density).toInt(),
                 )
                 setViewTreeLifecycleOwner(this@SPenInputMethodService)
                 setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
@@ -267,6 +290,7 @@ class SPenInputMethodService :
             }
 
             this.surfaceView = surfaceView
+            this.rootLayout = rootLayout
             rootLayout
         } catch (e: Exception) {
             Log.e(TAG, "Error creating input view: ${e.message}", e)
@@ -306,33 +330,31 @@ class SPenInputMethodService :
         }
         override fun onDrag(deltaX: Float, deltaY: Float) {
             if (isLocked) return
-            window?.window?.let { win ->
-                val params = win.attributes
-                params.x += deltaX.toInt(); params.y += deltaY.toInt()
-                params.gravity = Gravity.TOP or Gravity.START
-                win.attributes = params
-                try { getSystemService(android.view.WindowManager::class.java)?.updateViewLayout(win.decorView, params) } catch (e: Exception) {}
-            }
+            val dm = resources.displayMetrics
+            plateX = (plateX + deltaX.toInt()).coerceIn(0, (dm.widthPixels - plateWidth).coerceAtLeast(0))
+            plateY = (plateY + deltaY.toInt()).coerceIn(0, (dm.heightPixels - plateHeight).coerceAtLeast(0))
+            applyPlateGeometry()
         }
         override fun onLockToggle(locked: Boolean) { isLocked = locked }
         override fun onResize(deltaX: Float, deltaY: Float) {
             if (isLocked) return
-            window?.window?.let { win ->
-                val params = win.attributes
-                params.width = (params.width + deltaX.toInt()).coerceAtLeast(600)
-                params.height = (params.height + deltaY.toInt()).coerceAtLeast(400)
-                win.attributes = params
-                try { getSystemService(android.view.WindowManager::class.java)?.updateViewLayout(win.decorView, params) } catch (e: Exception) {}
-            }
+            val dm = resources.displayMetrics
+            val minW = (240 * dm.density).toInt()
+            val minH = (180 * dm.density).toInt()
+            plateWidth = (plateWidth + deltaX.toInt()).coerceIn(minW, dm.widthPixels)
+            plateHeight = (plateHeight + deltaY.toInt()).coerceIn(minH, (dm.heightPixels * 0.8f).toInt())
+            plateX = plateX.coerceIn(0, (dm.widthPixels - plateWidth).coerceAtLeast(0))
+            plateY = plateY.coerceIn(0, (dm.heightPixels - plateHeight).coerceAtLeast(0))
+            applyPlateGeometry()
         }
         override fun onCursorChange(type: Int) { currentCursorType = type }
         override fun onDock() {
-            window?.window?.let { win ->
-                val params = win.attributes
-                params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                params.x = 0; params.y = 0; params.width = android.view.WindowManager.LayoutParams.MATCH_PARENT
-                try { getSystemService(android.view.WindowManager::class.java)?.updateViewLayout(win.decorView, params) } catch (e: Exception) {}
-            }
+            val dm = resources.displayMetrics
+            plateWidth = dm.widthPixels
+            plateHeight = (300 * dm.density).toInt()
+            plateX = 0
+            plateY = dm.heightPixels - plateHeight
+            applyPlateGeometry()
         }
         override fun onAiToggle(active: Boolean) {
             isAiActive = active

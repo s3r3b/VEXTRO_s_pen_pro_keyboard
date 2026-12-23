@@ -260,10 +260,9 @@ private fun DragHandle(callbacks: ToolbarCallbacks, enabled: Boolean, modifier: 
             .pointerInput(enabled) {
                 if (enabled) {
                     detectDragGestures { change, dragAmount ->
-                        if (change.type == PointerType.Touch) {
-                            change.consume()
-                            callbacks.onDrag(dragAmount.x, dragAmount.y)
-                        }
+                        // Finger or stylus: grabbing the top bar moves the plate.
+                        change.consume()
+                        callbacks.onDrag(dragAmount.x, dragAmount.y)
                     }
                 }
             },
