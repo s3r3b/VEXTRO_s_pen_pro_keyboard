@@ -203,6 +203,14 @@ class SPenInputMethodService :
     }
 
     override fun onCreateInputView(): View {
+        // Compose looks for ViewTreeLifecycleOwner on the window root
+        // (parentPanel/decorView), not on the ComposeView itself.
+        // Without this the IME crashes on show with:
+        // "ViewTreeLifecycleOwner not found from ... parentPanel"
+        window?.window?.decorView?.let { decor ->
+            decor.setViewTreeLifecycleOwner(this)
+            decor.setViewTreeSavedStateRegistryOwner(this)
+        }
         return try {
             val surfaceView = SurfaceView(this).apply {
                 setZOrderOnTop(true)
@@ -240,6 +248,14 @@ class SPenInputMethodService :
             }
 
             val rootLayout = FrameLayout(this).apply {
+                // Explicit plate height: without it the IME window collapses
+                // to the toolbar height and the canvas gets 0px.
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    floatingDefaultHeight,
+                )
+                setViewTreeLifecycleOwner(this@SPenInputMethodService)
+                setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
                 addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             }
