@@ -27,7 +27,10 @@ android {
 
         externalNativeBuild {
             cmake {
-                cppFlags += listOf("-std=c++20", "-O3", "-ffast-math", "-march=armv9-a", "-DANDROID_API=35")
+                // armv8-a baseline: -march=armv9-a emitted instructions the
+                // Snapdragon 8 Gen 2 (S23 Ultra) does not have -> SIGILL in
+                // drawPoint on first stylus contact (logcat 2026-12-23).
+                cppFlags += listOf("-std=c++20", "-O2", "-march=armv8-a", "-DANDROID_API=35")
                 arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_PLATFORM=latest")
             }
         }
