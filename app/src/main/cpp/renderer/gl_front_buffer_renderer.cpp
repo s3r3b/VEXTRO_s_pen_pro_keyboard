@@ -33,7 +33,9 @@ static constexpr const char* kVertexShaderSrc = R"glsl(#version 300 es
         
         // Dynamic point size: base size * pressure * tilt modulation
         float tiltFactor = 1.0 + (length(aTilt) / 90.0) * 0.5;
-        gl_PointSize = uPointSize * aPressure * tiltFactor;
+        // S Pen pressure is often tiny (0.02-0.2): never let ink vanish.
+        float p = clamp(aPressure, 0.35f, 1.0f);
+        gl_PointSize = uPointSize * p * tiltFactor;
         
         gl_Position = vec4(aPos, 0.0, 1.0);
     }
