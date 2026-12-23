@@ -290,6 +290,7 @@ class SPenInputMethodService :
                 // Guaranteed-visible ink layer above GL surface. If native
                 // rendering fails on a device, handwriting still shows.
                 val ink = InkOverlayView(this@SPenInputMethodService)
+                ink.setOnTouchListener { _, event -> handleTouchEvent(event) }
                 inkView = ink
                 addView(ink, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
@@ -397,45 +398,59 @@ class SPenInputMethodService :
     }
 
     private fun handleTouchEvent(event: MotionEvent): Boolean {
-        if (!surfaceReady) return false
+        // Ink + recognition must work even if native GL failed to initialize.
+        // Returning false here let the touch fall through and the system
+        // hid the keyboard on first stylus contact.
         val toolType = event.getToolType(0)
-        if (strictStylusOnly && toolType != MotionEvent.TOOL_TYPE_STYLUS) return false
-        val r = renderer ?: return false
+        if (strictStylusOnly && toolType != MotionEvent.TOOL_TYPE_STYLUS) return true
+        val r = renderer
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelPendingRecognize()
                 inkView?.startStroke(event.x, event.y)
-                r.recordEvent(event); handwritingProcessor?.startStroke(event.x, event.y, event.eventTime)
-                r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
-                r.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
-                r.flush(); true
+                handwritingProcessor?.startStroke(event.x, event.y, event.eventTime)
+                if (surfaceReady) {
+                    r?.recordEvent(event)
+                    r?.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
+                    r?.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
+                    r?.flush()
+                }
+                true
             }
             MotionEvent.ACTION_MOVE -> {
-                r.recordEvent(event)
                 for (h in 0 until event.historySize) {
                     val hx = event.getHistoricalX(0, h); val hy = event.getHistoricalY(0, h)
-                    r.drawPoint(normX(hx), normY(hy), event.getHistoricalPressure(0, h), event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h), 0f)
+                    inkView?.addPoint(hx, hy)
                     handwritingProcessor?.addPoint(hx, hy, event.getHistoricalEventTime(h))
-                    r.processGesture(hx, hy, event.getHistoricalPressure(0, h), event.getHistoricalEventTime(h), event.actionMasked)
+                    if (surfaceReady) {
+                        r?.drawPoint(normX(hx), normY(hy), event.getHistoricalPressure(0, h), event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h), 0f)
+                    }
                 }
                 inkView?.addPoint(event.x, event.y)
-                r.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
                 handwritingProcessor?.addPoint(event.x, event.y, event.eventTime)
-                r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
-                r.flush(); true
+                if (surfaceReady) {
+                    r?.recordEvent(event)
+                    r?.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
+                    r?.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
+                    r?.flush()
+                }
+                true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                r.flush(); handwritingProcessor?.finishStroke()
-                if (r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked) == GlFrontBufferRendererNative.GESTURE_FLICK_LEFT) {
+                handwritingProcessor?.finishStroke()
+                val gesture = if (surfaceReady) {
+                    r?.flush()
+                    r?.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked) ?: 0
+                } else 0
+                if (gesture == GlFrontBufferRendererNative.GESTURE_FLICK_LEFT) {
                     cancelPendingRecognize()
-                    toolbarCallbacks.onBackspacePress(); handwritingProcessor?.clear(); inkView?.clearInk(); r.clear()
+                    toolbarCallbacks.onBackspacePress(); handwritingProcessor?.clear(); inkView?.clearInk(); r?.clear()
                 } else if (isAiActive) {
-                    // Debounce: recognize after a pause, not after every letter.
                     scheduleRecognize()
                 }
                 true
             }
-            else -> false
+            else -> true
         }
     }
 
