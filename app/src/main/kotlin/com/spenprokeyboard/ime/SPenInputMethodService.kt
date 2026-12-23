@@ -216,7 +216,9 @@ class SPenInputMethodService :
         }
         return try {
             val surfaceView = SurfaceView(this).apply {
-                setZOrderOnTop(true)
+                // NOT on top: zOrderOnTop put the canvas above the Compose
+                // toolbar, hiding the whole control strip (black box bug).
+                setZOrderOnTop(false)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
                 holder.addCallback(this@SPenInputMethodService)
                 setOnTouchListener { _, event -> handleTouchEvent(event) }
@@ -255,7 +257,7 @@ class SPenInputMethodService :
                 // Explicit plate height: without it the IME window collapses
                 // to the toolbar height and the canvas gets 0px.
                 layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    resources.displayMetrics.widthPixels,
                     (300 * resources.displayMetrics.density).toInt(),
                 )
                 setViewTreeLifecycleOwner(this@SPenInputMethodService)
