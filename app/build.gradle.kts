@@ -38,18 +38,23 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            storeFile     = file(keystoreProps["storeFile"] as String)
-            storePassword = keystoreProps["storePassword"] as String
-            keyAlias      = keystoreProps["keyAlias"]      as String
-            keyPassword   = keystoreProps["keyPassword"]   as String
+        // Only configure release signing when keystore.properties exists.
+        // Without it, `keystoreProps[...] as String` crashes Gradle sync with
+        // "null cannot be cast to non-null type kotlin.String".
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                storeFile     = file(keystoreProps["storeFile"] as String)
+                storePassword = keystoreProps["storePassword"] as String
+                keyAlias      = keystoreProps["keyAlias"]      as String
+                keyPassword   = keystoreProps["keyPassword"]   as String
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
-            signingConfig   = signingConfigs.getByName("release")
+            signingConfig   = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
