@@ -47,6 +47,7 @@ class SPenInputMethodService :
     private var renderer: GlFrontBufferRendererNative? = null
     private var surfaceView: SurfaceView? = null
     private var rootLayout: FrameLayout? = null
+    private var inkView: InkOverlayView? = null
     // Plate geometry in px. Kept in our own state: WindowManager params use
     // MATCH_PARENT (-1) etc., and arithmetic on those made the window jump.
     private var plateX = 0
@@ -286,6 +287,11 @@ class SPenInputMethodService :
                 setViewTreeLifecycleOwner(this@SPenInputMethodService)
                 setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
                 addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                // Guaranteed-visible ink layer above GL surface. If native
+                // rendering fails on a device, handwriting still shows.
+                val ink = InkOverlayView(this@SPenInputMethodService)
+                inkView = ink
+                addView(ink, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             }
 
@@ -365,7 +371,7 @@ class SPenInputMethodService :
             defaultLanguageTag = tag; handwritingProcessor?.setLanguage(tag)
             SettingsStore.prefs(this@SPenInputMethodService).edit().putString(SettingsStore.KEY_LANGUAGE, tag).apply()
         }
-        override fun onClearCanvas() { renderer?.clear(); handwritingProcessor?.clear() }
+        override fun onClearCanvas() { renderer?.clear(); inkView?.clearInk(); handwritingProcessor?.clear() }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -392,18 +398,13 @@ class SPenInputMethodService :
 
     private fun handleTouchEvent(event: MotionEvent): Boolean {
         if (!surfaceReady) return false
-        // Ink only on real contact. Hover / zero-pressure events never draw.
-        if (event.actionMasked == MotionEvent.ACTION_DOWN ||
-            event.actionMasked == MotionEvent.ACTION_MOVE
-        ) {
-            if (event.pressure <= 0.01f) return true
-        }
         val toolType = event.getToolType(0)
         if (strictStylusOnly && toolType != MotionEvent.TOOL_TYPE_STYLUS) return false
         val r = renderer ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelPendingRecognize()
+                inkView?.startStroke(event.x, event.y)
                 r.recordEvent(event); handwritingProcessor?.startStroke(event.x, event.y, event.eventTime)
                 r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
                 r.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
@@ -417,6 +418,7 @@ class SPenInputMethodService :
                     handwritingProcessor?.addPoint(hx, hy, event.getHistoricalEventTime(h))
                     r.processGesture(hx, hy, event.getHistoricalPressure(0, h), event.getHistoricalEventTime(h), event.actionMasked)
                 }
+                inkView?.addPoint(event.x, event.y)
                 r.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
                 handwritingProcessor?.addPoint(event.x, event.y, event.eventTime)
                 r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
@@ -426,7 +428,7 @@ class SPenInputMethodService :
                 r.flush(); handwritingProcessor?.finishStroke()
                 if (r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked) == GlFrontBufferRendererNative.GESTURE_FLICK_LEFT) {
                     cancelPendingRecognize()
-                    toolbarCallbacks.onBackspacePress(); handwritingProcessor?.clear(); r.clear()
+                    toolbarCallbacks.onBackspacePress(); handwritingProcessor?.clear(); inkView?.clearInk(); r.clear()
                 } else if (isAiActive) {
                     // Debounce: recognize after a pause, not after every letter.
                     scheduleRecognize()
@@ -444,6 +446,7 @@ class SPenInputMethodService :
                 if (text.isNotEmpty()) {
                     currentInputConnection?.commitText(text, 1)
                     handwritingProcessor?.clear()
+                    inkView?.clearInk()
                     renderer?.clear()
                 }
             }
@@ -460,5 +463,38 @@ class SPenInputMethodService :
     companion object {
         private const val TAG = "SPenIME"
         private const val RECOGNIZE_DEBOUNCE_MS = 800L
+    }
+}
+
+
+/** Simple, always-works ink layer drawn with Android Canvas. */
+class InkOverlayView(context: android.content.Context) : View(context) {
+    private val paths = mutableListOf<android.graphics.Path>()
+    private var current: android.graphics.Path? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF35D6FF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 9f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    init { setBackgroundColor(0xFF14171B.toInt()) }
+    fun startStroke(x: Float, y: Float) {
+        current = android.graphics.Path().apply { moveTo(x, y) }
+        paths.add(current!!)
+        invalidate()
+    }
+    fun addPoint(x: Float, y: Float) {
+        current?.lineTo(x, y)
+        invalidate()
+    }
+    fun clearInk() {
+        paths.clear()
+        current = null
+        invalidate()
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        for (path in paths) canvas.drawPath(path, paint)
     }
 }
