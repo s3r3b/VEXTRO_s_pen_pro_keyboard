@@ -180,6 +180,12 @@ bool GlFrontBufferRenderer::initEgl() {
     };
     mEglSurface = eglCreateWindowSurface(mEglDisplay, config, mWindow, surfaceAttribs);
     if (mEglSurface == EGL_NO_SURFACE) {
+        // Front buffer is not guaranteed (e.g. some Samsung/Adreno drivers).
+        // Fall back to a regular double-buffered surface instead of dying.
+        LOGE("EGL_SINGLE_BUFFER surface failed (0x%x), falling back to double buffer.", eglGetError());
+        mEglSurface = eglCreateWindowSurface(mEglDisplay, config, mWindow, nullptr);
+    }
+    if (mEglSurface == EGL_NO_SURFACE) {
         LOGE("eglCreateWindowSurface() failed. EGL error: 0x%x", eglGetError());
         return false;
     }
@@ -358,7 +364,7 @@ void GlFrontBufferRenderer::flush() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::clearCanvas() {
-    glClearColor(1.0f, 1.0f, 1.0f, 1.0f); // White canvas
+    glClearColor(0.075f, 0.082f, 0.094f, 1.0f); // Dark graphite aluminium plate
     glClear(GL_COLOR_BUFFER_BIT);
     glFlush();
 }
@@ -377,11 +383,14 @@ void GlFrontBufferRenderer::resize(int32_t width, int32_t height) {
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::destroy() {
     if (mEglDisplay != EGL_NO_DISPLAY) {
+        // Delete GL resources while the context is still current.
+        if (mEglContext != EGL_NO_CONTEXT && mEglSurface != EGL_NO_SURFACE) {
+            eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext);
+            if (mShaderProgram) { glDeleteProgram(mShaderProgram); mShaderProgram = 0; }
+            if (mVbo)           { glDeleteBuffers(1, &mVbo);        mVbo = 0; }
+            if (mVao)           { glDeleteVertexArrays(1, &mVao);   mVao = 0; }
+        }
         eglMakeCurrent(mEglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-
-        if (mShaderProgram) { glDeleteProgram(mShaderProgram); mShaderProgram = 0; }
-        if (mVbo)           { glDeleteBuffers(1, &mVbo);        mVbo = 0; }
-        if (mVao)           { glDeleteVertexArrays(1, &mVao);   mVao = 0; }
 
         if (mEglSurface != EGL_NO_SURFACE) {
             eglDestroySurface(mEglDisplay, mEglSurface);
@@ -393,6 +402,10 @@ void GlFrontBufferRenderer::destroy() {
         }
         eglTerminate(mEglDisplay);
         mEglDisplay = EGL_NO_DISPLAY;
+    }
+    if (mWindow) {
+        ANativeWindow_release(mWindow);
+        mWindow = nullptr;
     }
     mInitialized = false;
     LOGI("GLFrontBufferRenderer destroyed.");

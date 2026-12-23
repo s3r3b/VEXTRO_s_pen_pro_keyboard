@@ -58,11 +58,20 @@ class SPenInputMethodService :
     private var floatingDefaultHeight = SettingsStore.DEFAULT_FLOATING_HEIGHT_PX
     private var defaultLanguageTag by mutableStateOf(SettingsStore.DEFAULT_LANGUAGE)
     private var customHoverPointerIcon: PointerIcon? = null
-    private val handwritingProcessor = com.spenprokeyboard.ml.HandwritingProcessor() 
+    // Created lazily in onCreate() inside try/catch: ML Kit init must not
+    // be able to kill the service during field initialization.
+    private var handwritingProcessor: com.spenprokeyboard.ml.HandwritingProcessor? = null
+    private val recognizeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingRecognize: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
         try {
+            handwritingProcessor = try {
+                com.spenprokeyboard.ml.HandwritingProcessor()
+            } catch (t: Throwable) {
+                Log.e(TAG, "HandwritingProcessor init failed", t); null
+            }
             savedStateRegistryController.performAttach()
             savedStateRegistryController.performRestore(null)
             loadRuntimeSettings()
@@ -111,6 +120,7 @@ class SPenInputMethodService :
     }
 
     override fun onDestroy() {
+        cancelPendingRecognize()
         try {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             renderer?.destroy()
@@ -146,7 +156,7 @@ class SPenInputMethodService :
             floatingDefaultHeight = prefs.getInt(SettingsStore.KEY_FLOATING_HEIGHT_PX, SettingsStore.DEFAULT_FLOATING_HEIGHT_PX)
             isLocked = prefs.getBoolean(SettingsStore.KEY_LOCK_ON_START, SettingsStore.DEFAULT_LOCK_ON_START)
 
-            handwritingProcessor.setLanguage(defaultLanguageTag)
+            handwritingProcessor?.setLanguage(defaultLanguageTag)
             customHoverPointerIcon = if (useCustomHoverCursor && hoverEnabled) {
                 buildCustomDotPointerIcon(hoverDotSizeDp)
             } else null
@@ -231,7 +241,7 @@ class SPenInputMethodService :
 
             val rootLayout = FrameLayout(this).apply {
                 addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.BOTTOM))
+                addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             }
 
             this.surfaceView = surfaceView
@@ -304,23 +314,27 @@ class SPenInputMethodService :
         }
         override fun onAiToggle(active: Boolean) {
             isAiActive = active
-            if (!active) handwritingProcessor.clear()
+            if (!active) handwritingProcessor?.clear()
             SettingsStore.prefs(this@SPenInputMethodService).edit().putBoolean(SettingsStore.KEY_AI_ENABLED, active).apply()
         }
         override fun onLanguageToggle(tag: String) {
-            defaultLanguageTag = tag; handwritingProcessor.setLanguage(tag)
+            defaultLanguageTag = tag; handwritingProcessor?.setLanguage(tag)
             SettingsStore.prefs(this@SPenInputMethodService).edit().putString(SettingsStore.KEY_LANGUAGE, tag).apply()
         }
-        override fun onClearCanvas() { renderer?.clear(); handwritingProcessor.clear() }
+        override fun onClearCanvas() { renderer?.clear(); handwritingProcessor?.clear() }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        // Catch Throwable: UnsatisfiedLinkError is an Error and previously
+        // escaped every catch (Exception), crashing the IME on selection.
         try {
             renderer = GlFrontBufferRendererNative(holder.surface).also { r ->
                 surfaceReady = r.initialize()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error in surfaceCreated: ${e.message}")
+            if (!surfaceReady) Log.e(TAG, "Native renderer failed to initialize; canvas disabled.")
+        } catch (t: Throwable) {
+            surfaceReady = false
+            Log.e(TAG, "Error in surfaceCreated", t)
         }
     }
 
@@ -339,7 +353,8 @@ class SPenInputMethodService :
         val r = renderer ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                r.recordEvent(event); handwritingProcessor.startStroke(event.x, event.y, event.eventTime)
+                cancelPendingRecognize()
+                r.recordEvent(event); handwritingProcessor?.startStroke(event.x, event.y, event.eventTime)
                 r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
                 r.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
                 r.flush(); true
@@ -349,22 +364,22 @@ class SPenInputMethodService :
                 for (h in 0 until event.historySize) {
                     val hx = event.getHistoricalX(0, h); val hy = event.getHistoricalY(0, h)
                     r.drawPoint(normX(hx), normY(hy), event.getHistoricalPressure(0, h), event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h), 0f)
-                    handwritingProcessor.addPoint(hx, hy, event.getHistoricalEventTime(h))
+                    handwritingProcessor?.addPoint(hx, hy, event.getHistoricalEventTime(h))
                     r.processGesture(hx, hy, event.getHistoricalPressure(0, h), event.getHistoricalEventTime(h), event.actionMasked)
                 }
                 r.drawPoint(normX(event.x), normY(event.y), event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT, 0), 0f)
-                handwritingProcessor.addPoint(event.x, event.y, event.eventTime)
+                handwritingProcessor?.addPoint(event.x, event.y, event.eventTime)
                 r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked)
                 r.flush(); true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                r.flush(); handwritingProcessor.finishStroke()
+                r.flush(); handwritingProcessor?.finishStroke()
                 if (r.processGesture(event.x, event.y, event.pressure, event.eventTime, event.actionMasked) == GlFrontBufferRendererNative.GESTURE_FLICK_LEFT) {
-                    toolbarCallbacks.onBackspacePress(); r.clear()
+                    cancelPendingRecognize()
+                    toolbarCallbacks.onBackspacePress(); handwritingProcessor?.clear(); r.clear()
                 } else if (isAiActive) {
-                    handwritingProcessor.recognize { text ->
-                        if (text.isNotEmpty()) { currentInputConnection?.commitText(text, 1); handwritingProcessor.clear(); r.clear() }
-                    }
+                    // Debounce: recognize after a pause, not after every letter.
+                    scheduleRecognize()
                 }
                 true
             }
@@ -372,7 +387,28 @@ class SPenInputMethodService :
         }
     }
 
+    private fun scheduleRecognize() {
+        cancelPendingRecognize()
+        val task = Runnable {
+            handwritingProcessor?.recognize { text ->
+                if (text.isNotEmpty()) {
+                    currentInputConnection?.commitText(text, 1)
+                    handwritingProcessor?.clear()
+                    renderer?.clear()
+                }
+            }
+        }
+        pendingRecognize = task
+        recognizeHandler.postDelayed(task, RECOGNIZE_DEBOUNCE_MS)
+    }
+
+    private fun cancelPendingRecognize() {
+        pendingRecognize?.let { recognizeHandler.removeCallbacks(it) }
+        pendingRecognize = null
+    }
+
     companion object {
         private const val TAG = "SPenIME"
+        private const val RECOGNIZE_DEBOUNCE_MS = 800L
     }
 }

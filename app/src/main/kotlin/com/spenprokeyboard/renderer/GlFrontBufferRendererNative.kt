@@ -16,7 +16,13 @@ import android.util.Log
  */
 class GlFrontBufferRendererNative(surface: Surface) {
 
-    private var nativeHandle: Long = nativeCreate(surface)
+    // If the native library failed to load, nativeCreate would throw
+    // UnsatisfiedLinkError (an Error, not Exception) and kill the IME.
+    private var nativeHandle: Long = if (nativeAvailable) {
+        try { nativeCreate(surface) } catch (t: Throwable) {
+            Log.e(TAG, "nativeCreate failed", t); 0L
+        }
+    } else 0L
 
     /** Initialize EGL context and GLSL shaders. Call once before drawing. */
     fun initialize(): Boolean {
@@ -106,9 +112,13 @@ class GlFrontBufferRendererNative(surface: Surface) {
     companion object {
         private const val TAG = "GlFrontBufferRendererNative"
 
-        // Load the native shared library — MUST be called before any JNI call
-        init {
+        // Load the native shared library once; failure must not crash the IME.
+        val nativeAvailable: Boolean = try {
             System.loadLibrary("spenprokeyboard")
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to load native library", t)
+            false
         }
 
         // Gesture constants matching C++ GestureType

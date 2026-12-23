@@ -1,88 +1,76 @@
 package com.spenprokeyboard.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerType
-import com.spenprokeyboard.ui.theme.SPenProKeyboardTheme
-import androidx.compose.animation.core.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.drawBehind
 
-
-/**
- * Callback interface for toolbar actions.
- * Decouples Compose UI from InputConnection logic — clean separation of concerns.
- */
 interface ToolbarCallbacks {
-    /** Called on Enter short-press (commit current text / send). */
     fun onEnterPress()
-
-    /** Called on Enter long-press (insert newline character). */
     fun onEnterLongPress()
-
-    /** Called on Backspace press (delete character before cursor). */
     fun onBackspacePress()
-
-    /** Called when the user drags the drag handle. */
     fun onDrag(deltaX: Float, deltaY: Float)
-
-    /** Called when the lock state is toggled. */
-    fun onLockToggle(isLocked: Boolean)
-
-    /** Called when the user resizes the window. */
+    fun onLockToggle(locked: Boolean)
     fun onResize(deltaX: Float, deltaY: Float)
-
-    /** Called when a new cursor is selected. */
-    fun onCursorChange(cursorType: Int)
-
-    /** Called to dock the keyboard back to bottom. */
+    fun onCursorChange(type: Int)
     fun onDock()
-
-    /** Called when AI engine state is toggled. */
-    fun onAiToggle(isActive: Boolean)
-
-    /** Called when the language is toggled. */
+    fun onAiToggle(active: Boolean)
     fun onLanguageToggle(languageTag: String)
-
-    /** Called to clear the drawing canvas without recognition. */
     fun onClearCanvas()
 }
 
+// ── VEXTRO aluminium plate palette ──────────────────────────────────────────
+// Brushed dark aluminium, one cyan accent, nothing else.
+private val PlateTop = Color(0xFF2A2E33)
+private val PlateMid = Color(0xFF1B1E22)
+private val PlateBottom = Color(0xFF121417)
+private val Hairline = Color(0xFF3A4048)
+private val Ink = Color(0xFFE8ECEF)
+private val InkDim = Color(0xFF9AA3AD)
+private val Accent = Color(0xFF35D6FF)
+private val KeyFace = Color(0xFF262B31)
+private val KeyEdge = Color(0xFF3D454F)
+
 /**
- * SPenToolbar — Jetpack Compose IME Toolbar overlay.
+ * SPenToolbar — the control strip of the aluminium plate.
  *
- * Renders as a horizontal strip docked at the bottom of the keyboard panel.
- * Sits on top of the native SurfaceView (EGL canvas) without intercepting
- * stylus touch events that land outside its bounds.
+ * One row, fits a 360dp phone: language, AI, lock, dock | drag | clear,
+ * backspace, enter, resize corner. No emoji, no floating buttons on the
+ * canvas — the strip has its own brushed-metal surface and a cyan hairline.
  */
 @Composable
 fun SPenToolbar(
@@ -92,66 +80,215 @@ fun SPenToolbar(
     isAiActive: Boolean,
     currentLanguage: String,
 ) {
-    SPenProKeyboardTheme(darkTheme = true) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .wrapContentHeight()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(listOf(PlateTop, PlateMid, PlateBottom))
+            )
+            .drawBehind {
+                // Cyan hairline on the top edge of the plate.
+                drawLine(
+                    color = Accent.copy(alpha = 0.55f),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.5f,
+                )
+                // Brushed-metal streaks.
+                var y = 6f
+                while (y < size.height) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.018f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1f,
+                    )
+                    y += 5f
+                }
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // "Fasolka" - centered drag handle
+            PlateKey(label = if (currentLanguage == "pl-PL") "PL" else "EN", wide = true) {
+                callbacks.onLanguageToggle(if (currentLanguage == "pl-PL") "en-US" else "pl-PL")
+            }
+            AiKey(isActive = isAiActive) { callbacks.onAiToggle(!isAiActive) }
+            LockKey(isLocked = isLocked) { callbacks.onLockToggle(!isLocked) }
+            PlateKey(label = "⌄") { callbacks.onDock() }
+
             DragHandle(
                 callbacks = callbacks,
-                modifier = Modifier.align(Alignment.Center)
+                enabled = !isLocked,
+                modifier = Modifier.weight(1f),
             )
 
-            // Left-aligned Buttons
-            Row(
-                modifier = Modifier.align(Alignment.CenterStart),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LanguageButton(currentLanguage = currentLanguage) {
-                    val nextLanguage = if (currentLanguage == "pl-PL") "en-US" else "pl-PL"
-                    callbacks.onLanguageToggle(nextLanguage)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                AiPowerButton(isActive = isAiActive) {
-                    callbacks.onAiToggle(!isAiActive)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                LockButton(isLocked = isLocked) {
-                    callbacks.onLockToggle(!isLocked)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                DockButton { callbacks.onDock() }
-                Spacer(modifier = Modifier.width(12.dp))
-                // Cursor Selector (STEP 2 Roadmap 04)
-                CursorSelector(callbacks)
-            }
+            PlateKey(label = "✕") { callbacks.onClearCanvas() }
+            PlateKey(label = "⌫") { callbacks.onBackspacePress() }
+            EnterKey(callbacks)
+            ResizeCorner(isLocked = isLocked, callbacks = callbacks)
+        }
+    }
+}
 
-            // Right-aligned Buttons
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ClearButton(callbacks)
-                Spacer(modifier = Modifier.width(8.dp))
-                BackspaceButton(callbacks)
-                Spacer(modifier = Modifier.width(12.dp))
-                EnterButton(callbacks)
-                Spacer(modifier = Modifier.width(12.dp))
-                // Resize Handle
-                ResizeHandle(isLocked = isLocked, callbacks = callbacks)
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlateKey(label: String, wide: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(width = if (wide) 46.dp else 40.dp, height = 40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(KeyFace, PlateBottom)))
+            .border(1.dp, KeyEdge, RoundedCornerShape(10.dp))
+            .combinedClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EnterKey(callbacks: ToolbarCallbacks) {
+    Box(
+        modifier = Modifier
+            .size(width = 58.dp, height = 40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF12333D), Color(0xFF0B2229))))
+            .border(1.dp, Accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = { callbacks.onEnterPress() },
+                onLongClick = { callbacks.onEnterLongPress() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("⏎", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LockKey(isLocked: Boolean, onToggle: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(KeyFace, PlateBottom)))
+            .border(
+                1.dp,
+                if (isLocked) Accent.copy(alpha = 0.8f) else KeyEdge,
+                RoundedCornerShape(10.dp),
+            )
+            .combinedClickable(onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Padlock drawn, not emoji: shackle + body; open shackle when unlocked.
+        Box(
+            modifier = Modifier.size(18.dp).drawBehind {
+                val c = if (isLocked) Accent else InkDim
+                val w = size.width
+                val h = size.height
+                // body
+                drawRoundRect(
+                    color = c,
+                    topLeft = Offset(w * 0.18f, h * 0.45f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.48f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
+                )
+                // shackle
+                drawArc(
+                    color = c,
+                    startAngle = 180f,
+                    sweepAngle = if (isLocked) 180f else 120f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.28f, h * 0.08f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.5f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4f),
+                )
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AiKey(isActive: Boolean, onClick: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "aiGlow")
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "aiAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(KeyFace, PlateBottom)))
+            .border(1.dp, KeyEdge, RoundedCornerShape(10.dp))
+            .combinedClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(if (isActive) Accent.copy(alpha = alpha) else InkDim.copy(alpha = 0.35f))
+        )
+        Spacer(Modifier.width(0.dp))
+        Text(
+            "AI",
+            color = if (isActive) Ink else InkDim,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 22.dp),
+        )
+    }
+}
+
+@Composable
+private fun DragHandle(callbacks: ToolbarCallbacks, enabled: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .pointerInput(enabled) {
+                if (enabled) {
+                    detectDragGestures { change, dragAmount ->
+                        if (change.type == PointerType.Touch) {
+                            change.consume()
+                            callbacks.onDrag(dragAmount.x, dragAmount.y)
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Engraved grip: three short lines.
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(3) {
+                Box(
+                    Modifier
+                        .width(34.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (enabled) InkDim.copy(alpha = 0.65f) else InkDim.copy(alpha = 0.2f))
+                )
             }
         }
     }
 }
 
 @Composable
-fun ResizeHandle(isLocked: Boolean, callbacks: ToolbarCallbacks) {
+private fun ResizeCorner(isLocked: Boolean, callbacks: ToolbarCallbacks) {
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(28.dp)
             .pointerInput(isLocked) {
                 if (!isLocked) {
                     detectDragGestures { change, dragAmount ->
@@ -159,257 +296,19 @@ fun ResizeHandle(isLocked: Boolean, callbacks: ToolbarCallbacks) {
                         callbacks.onResize(dragAmount.x, dragAmount.y)
                     }
                 }
-            },
-        contentAlignment = Alignment.BottomEnd
-    ) {
-        // Draw a small triangle or icon for resize
-        Text(
-            text = "⌟",
-            color = if (isLocked) Color.Transparent else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
-fun DragHandle(callbacks: ToolbarCallbacks, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .width(64.dp)
-            .height(8.dp)
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-            .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    // Handle only finger touches (PointerType.Touch == TOOL_TYPE_FINGER)
-                    if (change.type == PointerType.Touch) {
-                        change.consume()
-                        callbacks.onDrag(dragAmount.x, dragAmount.y)
-                    }
-                }
             }
-    )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun EnterButton(callbacks: ToolbarCallbacks) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .combinedClickable(
-                onClick = { callbacks.onEnterPress() },
-                onLongClick = { callbacks.onEnterLongPress() }
-            )
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-        ) {
-            Text(
-                text = "Enter",
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun ClearButton(callbacks: ToolbarCallbacks) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .combinedClickable(
-                onClick = { callbacks.onClearCanvas() }
-            )
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Text(
-                text = "🗑️",
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                fontSize = 20.sp
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun BackspaceButton(callbacks: ToolbarCallbacks) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .combinedClickable(
-                onClick = { callbacks.onBackspacePress() }
-            )
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Text(
-                text = "⌫",
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun LockButton(isLocked: Boolean, onToggle: () -> Unit) {
-    Surface(
-        shape = CircleShape,
-        color = if (isLocked) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .combinedClickable(
-                onClick = onToggle
-            )
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Text(
-                text = if (isLocked) "🔒" else "🔓",
-                color = if (isLocked) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 20.sp
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun CursorSelector(callbacks: ToolbarCallbacks) {
-    val cursors = listOf(
-        android.view.PointerIcon.TYPE_CROSSHAIR to "✛",
-        android.view.PointerIcon.TYPE_HAND to "✋",
-        android.view.PointerIcon.TYPE_ARROW to "🏹"
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        cursors.forEach { (type, icon) ->
-            CursorButton(icon = icon) {
-                callbacks.onCursorChange(type)
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun CursorButton(icon: String, onClick: () -> Unit) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .combinedClickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(text = icon, fontSize = 14.sp)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun DockButton(onClick: () -> Unit) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .combinedClickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(text = "⚓", fontSize = 16.sp)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun AiPowerButton(isActive: Boolean, onClick: () -> Unit) {
-    val infiniteTransition = rememberInfiniteTransition(label = "Glow")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "Alpha"
-    )
-
-    val glowColor = if (isActive) Color(0xFF64FFDA) else Color.Gray
-
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
             .drawBehind {
-                if (isActive) {
-                    drawCircle(
-                        color = glowColor.copy(alpha = alpha),
-                        radius = size.maxDimension / 2 + 8.dp.toPx()
+                val c = if (isLocked) InkDim.copy(alpha = 0.25f) else Accent.copy(alpha = 0.8f)
+                // Corner grip lines, bottom-right.
+                for (i in 0..2) {
+                    val inset = i * 6f
+                    drawLine(
+                        color = c,
+                        start = Offset(size.width - 4f - inset, size.height - 4f),
+                        end = Offset(size.width - 4f, size.height - 4f - inset),
+                        strokeWidth = 2f,
                     )
                 }
             }
-            .combinedClickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = if (isActive) "💡" else "🔌",
-                fontSize = 20.sp
-            )
-        }
-    }
+    )
 }
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun LanguageButton(currentLanguage: String, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.secondary,
-        modifier = Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-            Text(
-                text = if (currentLanguage == "pl-PL") "PL" else "EN",
-                color = MaterialTheme.colorScheme.onSecondary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-

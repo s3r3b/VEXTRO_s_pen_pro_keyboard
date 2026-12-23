@@ -28,8 +28,10 @@ Java_com_spenprokeyboard_renderer_GlFrontBufferRendererNative_nativeCreate(
         LOGE("ANativeWindow_fromSurface() returned null.");
         return 0L;
     }
+    // Renderer takes ownership of this reference (acquired by
+    // ANativeWindow_fromSurface) and releases it in destroy().
+    // Releasing here was a use-after-free: initialize() used the freed window.
     auto* renderer = new spen::GlFrontBufferRenderer(window);
-    ANativeWindow_release(window); // GlFrontBufferRenderer retains its own ref via EGL
     LOGI("Native renderer created @ %p", renderer);
     return reinterpret_cast<jlong>(renderer);
 }

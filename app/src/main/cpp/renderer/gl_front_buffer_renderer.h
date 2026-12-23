@@ -1,6 +1,5 @@
 #pragma once
 
-#include "gl_front_buffer_renderer.h"
 #include "../input/gesture_processor.h"
 // AMotionPredictor API — available only in NDK 28+ (API 35+)
 // Guard with __has_include for backward compatibility with NDK 27
@@ -116,8 +115,8 @@ private:
     GLuint          mVbo           { 0 };
 
     // ── Uniform locations ─────────────────────────────────────────────────
-    GLuint          mUniPointSize  { 0 };
-    GLuint          mUniIsHover    { 0 };
+    GLint           mUniPointSize  { -1 };
+    GLint           mUniIsHover    { -1 };
 
     bool            mInitialized   { false };
 
