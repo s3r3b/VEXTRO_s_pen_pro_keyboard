@@ -201,7 +201,8 @@ class SPenInputMethodService :
         applyPlateGeometry()
     }
 
-    /** Windows-style geometry: absolute position + size, applied in one place. */
+    /** Windows-style geometry: plate is a child of a full-screen transparent
+     *  IME window; drag/resize move the child, never the window itself. */
     private fun applyPlateGeometry() {
         window?.window?.let { win ->
             try {
@@ -212,21 +213,31 @@ class SPenInputMethodService :
                 win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 val params = win.attributes
                 params.gravity = Gravity.TOP or Gravity.START
-                params.x = plateX
-                params.y = plateY
-                params.width = plateWidth
-                params.height = plateHeight
+                params.x = 0
+                params.y = 0
+                params.width = android.view.WindowManager.LayoutParams.MATCH_PARENT
+                params.height = android.view.WindowManager.LayoutParams.MATCH_PARENT
                 win.attributes = params
             } catch (e: Exception) {
                 Log.e(TAG, "Error applying plate geometry: ${e.message}")
             }
         }
-        rootLayout?.let { root ->
-            val lp = root.layoutParams ?: FrameLayout.LayoutParams(plateWidth, plateHeight)
-            lp.width = plateWidth
-            lp.height = plateHeight
-            root.layoutParams = lp
+        rootLayout?.let { plate ->
+            val lp = FrameLayout.LayoutParams(plateWidth, plateHeight, Gravity.TOP or Gravity.START)
+            lp.leftMargin = plateX
+            lp.topMargin = plateY
+            plate.layoutParams = lp
         }
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        // Only the plate area is touchable / counts as keyboard;
+        // the rest of the transparent window lets touches reach the app.
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(plateX, plateY, plateX + plateWidth, plateY + plateHeight)
+        outInsets.contentTopInsets = plateY
+        outInsets.visibleTopInsets = plateY
     }
 
     override fun onCreateInputView(): View {
@@ -296,9 +307,41 @@ class SPenInputMethodService :
                 addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             }
 
+            // Big resize handle in the plate's bottom-right corner (Windows-style),
+            // not the tiny toolbar corner.
+            val handleSize = (64 * resources.displayMetrics.density).toInt()
+            var lastRawX = 0f; var lastRawY = 0f
+            val resizeHandle = android.widget.TextView(this).apply {
+                text = "\u25E2"
+                textSize = 28f
+                setTextColor(0xFF35D6FF.toInt())
+                gravity = Gravity.BOTTOM or Gravity.END
+                setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> { lastRawX = event.rawX; lastRawY = event.rawY; true }
+                        MotionEvent.ACTION_MOVE -> {
+                            toolbarCallbacks.onResize(event.rawX - lastRawX, event.rawY - lastRawY)
+                            lastRawX = event.rawX; lastRawY = event.rawY; true
+                        }
+                        else -> true
+                    }
+                }
+            }
+            rootLayout.addView(resizeHandle, FrameLayout.LayoutParams(handleSize, handleSize, Gravity.BOTTOM or Gravity.END))
+
             this.surfaceView = surfaceView
             this.rootLayout = rootLayout
-            rootLayout
+            val outer = FrameLayout(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+                setViewTreeLifecycleOwner(this@SPenInputMethodService)
+                setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
+                addView(rootLayout)
+            }
+            applyPlateGeometry()
+            outer
         } catch (e: Exception) {
             Log.e(TAG, "Error creating input view: ${e.message}", e)
             View(this) // Fallback to empty view to prevent crash
