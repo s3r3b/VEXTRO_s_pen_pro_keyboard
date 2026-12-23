@@ -2,5 +2,5 @@
 <resources>
     <!-- Background color for the Adaptive Icon.
          Deep dark navy — spójne z premium dark mode designem SPenProKeyboard. -->
-    <color name="ic_launcher_background">#0D0D1A</color>
+    <color name="ic_launcher_background">#05060A</color>
 </resources>
