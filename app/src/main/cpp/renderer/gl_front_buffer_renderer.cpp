@@ -316,31 +316,9 @@ void GlFrontBufferRenderer::drawPoint(float x, float y, float pressure, float ti
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-void GlFrontBufferRenderer::onHoverEvent(float x, float y) {
-    if (!mInitialized) return;
-    
-    // Normalize hover coordinates — same contract as drawPoint() [0.0, 1.0] input
-    const float ndcX =  (x * 2.0f) - 1.0f;
-    const float ndcY = -((y * 2.0f) - 1.0f);
-
-    // VBO layout: [x, y, pressure, tiltX, tiltY] = 5 floats — must match setupVertexBuffer()
-    const float vertex[5] = { ndcX, ndcY, 0.3f, 0.0f, 0.0f }; // pressure=0.3 for visible glow
-
-    glUseProgram(mShaderProgram);
-    glUniform1i(mUniIsHover, 1); // Enable Hover Glow
-    glUniform1f(mUniPointSize, 48.0f); // Larger size for glow
-    
-    glBindVertexArray(mVao);
-    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, 5 * sizeof(float), vertex);
-
-    glDrawArrays(GL_POINTS, 0, 1);
-    
-    // Reset point size for normal drawing
-    glUniform1f(mUniPointSize, 8.0f);
-    
-    glBindVertexArray(0);
-    glFlush(); // Immediate feedback for hover
+void GlFrontBufferRenderer::onHoverEvent(float /*x*/, float /*y*/) {
+    // Intentionally empty: hover must never leave ink on the plate.
+    // The system pointer icon shows pen position; drawing starts on contact.
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

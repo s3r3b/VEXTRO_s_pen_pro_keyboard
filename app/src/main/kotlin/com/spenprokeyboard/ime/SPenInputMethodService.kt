@@ -222,7 +222,8 @@ class SPenInputMethodService :
                     if (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
                         when (event.actionMasked) {
                             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-                                renderer?.hover(normX(event.x), normY(event.y))
+                                // Hover must never draw. Only the system pointer
+                                // icon follows the pen; ink starts on contact.
                                 view.pointerIcon = customHoverPointerIcon ?: PointerIcon.getSystemIcon(this@SPenInputMethodService, currentCursorType)
                                 true
                             }
@@ -364,6 +365,12 @@ class SPenInputMethodService :
 
     private fun handleTouchEvent(event: MotionEvent): Boolean {
         if (!surfaceReady) return false
+        // Ink only on real contact. Hover / zero-pressure events never draw.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN ||
+            event.actionMasked == MotionEvent.ACTION_MOVE
+        ) {
+            if (event.pressure <= 0.01f) return true
+        }
         val toolType = event.getToolType(0)
         if (strictStylusOnly && toolType != MotionEvent.TOOL_TYPE_STYLUS) return false
         val r = renderer ?: return false
