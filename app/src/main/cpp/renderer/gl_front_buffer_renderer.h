@@ -16,6 +16,7 @@
 #include <GLES3/gl3.h>
 #include <android/native_window.h>
 #include <cstdint>
+#include <vector>
 
 namespace spen {
 
@@ -122,6 +123,10 @@ private:
 
     AMotionPredictor* mPredictor   { nullptr };
     GestureProcessor mGestureProcessor;
+    // All ink points of the current word: [x,y,pressure,tiltX,tiltY] * N.
+    // Redrawn every frame: presenting an uncleared double buffer showed
+    // uninitialized memory as TV static.
+    std::vector<float> mInkPoints;
     int32_t         mSurfaceWidth  { 0 };
     int32_t         mSurfaceHeight { 0 };
 };

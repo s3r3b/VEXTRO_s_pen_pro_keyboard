@@ -4,6 +4,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <cstring>
+#include <cmath>
 
 #define LOG_TAG "GLFrontBuffer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -295,27 +296,24 @@ void GlFrontBufferRenderer::setupVertexBuffer() {
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::drawPoint(float x, float y, float pressure, float tiltX, float tiltY) {
     if (!mInitialized) return;
-
-    // Convert from screen coords [0,1] to NDC [-1, 1], flip Y axis
     const float ndcX =  (x * 2.0f) - 1.0f;
-    const float ndcY = -((y * 2.0f) - 1.0f); // Android Y is top-down
-
-    const float vertex[5] = { ndcX, ndcY, pressure, tiltX, tiltY };
-
-    glUseProgram(mShaderProgram);
-    glUniform1i(mUniIsHover, 0); // Disable Hover Glow for normal drawing
-    glBindVertexArray(mVao);
-
-    // Upload single point data
-    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertex), vertex);
-
-    glDrawArrays(GL_POINTS, 0, 1);
-
-    glBindVertexArray(0);
+    const float ndcY = -((y * 2.0f) - 1.0f);
+    // Interpolate from previous point so fast strokes stay continuous.
+    if (mInkPoints.size() >= 5) {
+        const float px = mInkPoints[mInkPoints.size() - 5];
+        const float py = mInkPoints[mInkPoints.size() - 4];
+        const float dx = ndcX - px, dy = ndcY - py;
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        const int steps = static_cast<int>(dist / 0.004f);
+        for (int i = 1; i < steps && i < 64; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            mInkPoints.insert(mInkPoints.end(),
+                {px + dx * t, py + dy * t, pressure, tiltX, tiltY});
+        }
+    }
+    mInkPoints.insert(mInkPoints.end(), {ndcX, ndcY, pressure, tiltX, tiltY});
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::onHoverEvent(float /*x*/, float /*y*/) {
     // Intentionally empty: hover must never leave ink on the plate.
     // The system pointer icon shows pen position; drawing starts on contact.
@@ -335,19 +333,31 @@ int GlFrontBufferRenderer::processGesture(float x, float y, float pressure, int6
 
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::flush() {
+    if (!mInitialized) return;
+    // Full redraw every frame. The previous version presented an uncleared
+    // double buffer: uninitialized GPU memory showed as TV static, and ink
+    // drawn into the other buffer disappeared on swap.
+    glClearColor(0.075f, 0.082f, 0.094f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (!mInkPoints.empty()) {
+        glUseProgram(mShaderProgram);
+        glUniform1i(mUniIsHover, 0);
+        glBindVertexArray(mVao);
+        glBindBuffer(GL_ARRAY_BUFFER, mVbo);
+        glBufferData(GL_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(mInkPoints.size() * sizeof(float)),
+                     mInkPoints.data(), GL_DYNAMIC_DRAW);
+        glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(mInkPoints.size() / 5));
+        glBindVertexArray(0);
+    }
     glFlush();
-    // If EGL_SINGLE_BUFFER was unavailable we are double-buffered and
-    // glFlush alone never presents anything (invisible ink bug).
-    // Swapping is a no-op cost on single-buffer surfaces.
     if (mEglDisplay != EGL_NO_DISPLAY && mEglSurface != EGL_NO_SURFACE) {
         eglSwapBuffers(mEglDisplay, mEglSurface);
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::clearCanvas() {
-    glClearColor(0.075f, 0.082f, 0.094f, 1.0f); // Dark graphite aluminium plate
-    glClear(GL_COLOR_BUFFER_BIT);
+    mInkPoints.clear();
     flush();
 }
 
