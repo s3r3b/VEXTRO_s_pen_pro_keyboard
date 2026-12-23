@@ -193,8 +193,11 @@ class SPenInputMethodService :
                 )
                 win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                params.width = if (params.width <= 0) floatingDefaultWidth else params.width
-                params.height = if (params.height <= 0) floatingDefaultHeight else params.height
+                // Full-width plate, height of a normal QWERTY keyboard (~300dp).
+                // Pixel defaults from settings made it a narrow black box.
+                val density = resources.displayMetrics.density
+                params.width = android.view.WindowManager.LayoutParams.MATCH_PARENT
+                params.height = (300 * density).toInt()
                 win.attributes = params
             } catch (e: Exception) {
                 Log.e(TAG, "Error setting up floating window: ${e.message}")
@@ -253,12 +256,12 @@ class SPenInputMethodService :
                 // to the toolbar height and the canvas gets 0px.
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    floatingDefaultHeight,
+                    (300 * resources.displayMetrics.density).toInt(),
                 )
                 setViewTreeLifecycleOwner(this@SPenInputMethodService)
                 setViewTreeSavedStateRegistryOwner(this@SPenInputMethodService)
                 addView(surfaceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                addView(composeView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             }
 
             this.surfaceView = surfaceView
