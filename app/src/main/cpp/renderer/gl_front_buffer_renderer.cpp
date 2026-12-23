@@ -91,7 +91,7 @@ bool GlFrontBufferRenderer::initialize() {
 
     // Default ink color / settings
     glUseProgram(mShaderProgram);
-    glUniform1f(mUniPointSize, 8.0f); // Base point size in pixels
+    glUniform1f(mUniPointSize, 26.0f); // Base point size in pixels (visible ink)
 
     // Enable blending for transparent ink edges
     glEnable(GL_BLEND);
@@ -335,16 +335,20 @@ int GlFrontBufferRenderer::processGesture(float x, float y, float pressure, int6
 
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::flush() {
-    // glFlush (NOT glFinish) — submits commands without blocking CPU
-    // The GPU will render asynchronously, eliminating CPU stall
     glFlush();
+    // If EGL_SINGLE_BUFFER was unavailable we are double-buffered and
+    // glFlush alone never presents anything (invisible ink bug).
+    // Swapping is a no-op cost on single-buffer surfaces.
+    if (mEglDisplay != EGL_NO_DISPLAY && mEglSurface != EGL_NO_SURFACE) {
+        eglSwapBuffers(mEglDisplay, mEglSurface);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 void GlFrontBufferRenderer::clearCanvas() {
     glClearColor(0.075f, 0.082f, 0.094f, 1.0f); // Dark graphite aluminium plate
     glClear(GL_COLOR_BUFFER_BIT);
-    glFlush();
+    flush();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
