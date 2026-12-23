@@ -129,7 +129,6 @@ fun SPenToolbar(
             PlateKey(label = "✕") { callbacks.onClearCanvas() }
             PlateKey(label = "⌫") { callbacks.onBackspacePress() }
             EnterKey(callbacks)
-            ResizeCorner(isLocked = isLocked, callbacks = callbacks)
         }
     }
 }
@@ -256,7 +255,9 @@ private fun AiKey(isActive: Boolean, onClick: () -> Unit) {
 private fun DragHandle(callbacks: ToolbarCallbacks, enabled: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .height(40.dp)
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.05f))
             .pointerInput(enabled) {
                 if (enabled) {
                     detectDragGestures { change, dragAmount ->
@@ -269,12 +270,12 @@ private fun DragHandle(callbacks: ToolbarCallbacks, enabled: Boolean, modifier: 
         contentAlignment = Alignment.Center,
     ) {
         // Engraved grip: three short lines.
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(3) {
                 Box(
                     Modifier
-                        .width(34.dp)
-                        .height(2.dp)
+                        .width(72.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(50))
                         .background(if (enabled) InkDim.copy(alpha = 0.65f) else InkDim.copy(alpha = 0.2f))
                 )

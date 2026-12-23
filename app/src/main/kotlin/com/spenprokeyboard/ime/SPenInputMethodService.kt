@@ -309,11 +309,11 @@ class SPenInputMethodService :
 
             // Big resize handle in the plate's bottom-right corner (Windows-style),
             // not the tiny toolbar corner.
-            val handleSize = (64 * resources.displayMetrics.density).toInt()
+            val handleSize = (96 * resources.displayMetrics.density).toInt()
             var lastRawX = 0f; var lastRawY = 0f
             val resizeHandle = android.widget.TextView(this).apply {
                 text = "\u25E2"
-                textSize = 28f
+                textSize = 44f
                 setTextColor(0xFF35D6FF.toInt())
                 gravity = Gravity.BOTTOM or Gravity.END
                 setOnTouchListener { _, event ->
@@ -391,10 +391,12 @@ class SPenInputMethodService :
             val dm = resources.displayMetrics
             val minW = (240 * dm.density).toInt()
             val minH = (180 * dm.density).toInt()
+            val bottom = plateY + plateHeight
             plateWidth = (plateWidth + deltaX.toInt()).coerceIn(minW, dm.widthPixels)
-            plateHeight = (plateHeight + deltaY.toInt()).coerceIn(minH, (dm.heightPixels * 0.8f).toInt())
+            // Drag up = taller, drag down = shorter; bottom edge stays put.
+            plateHeight = (plateHeight - deltaY.toInt()).coerceIn(minH, (dm.heightPixels * 0.8f).toInt())
             plateX = plateX.coerceIn(0, (dm.widthPixels - plateWidth).coerceAtLeast(0))
-            plateY = plateY.coerceIn(0, (dm.heightPixels - plateHeight).coerceAtLeast(0))
+            plateY = (bottom - plateHeight).coerceIn(0, (dm.heightPixels - plateHeight).coerceAtLeast(0))
             applyPlateGeometry()
         }
         override fun onCursorChange(type: Int) { currentCursorType = type }
